@@ -1991,6 +1991,44 @@ TEST_CASE("PQ flash with built PE: N2/CH4", "[michelsen][flash][PQ_flash][PhaseE
     CHECK(mass < 1e-10);
 }
 
+TEST_CASE("PT flash: PT_FLASH_TRUST_STABLE_VERDICT keeps the state away from the cricondenbar", "[michelsen][flash][PT_flash][config]") {
+    // The key skips the Wilson-seeded cross-check of a conclusive "stable" verdict.  Below the
+    // top of the phase envelope the result must not change: same phase, same density and
+    // enthalpy, for single-phase states on both sides of the dome (0.2 K to 20 K away) and
+    // for two-phase states inside it.
+    struct Guard
+    {
+        bool saved = get_config_bool(PT_FLASH_TRUST_STABLE_VERDICT);
+        ~Guard() {
+            set_config_bool(PT_FLASH_TRUST_STABLE_VERDICT, saved);
+        }
+    } guard;
+    CHECK_FALSE(guard.saved);  // off by default
+
+    for (const std::string fluids : {"Propane&n-Butane", "Propane&CarbonDioxide", "Methane&Ethane"}) {
+        auto ref = std::shared_ptr<AbstractState>(AbstractState::factory("HEOS", fluids));
+        auto AS = std::shared_ptr<AbstractState>(AbstractState::factory("HEOS", fluids));
+        ref->set_mole_fractions({0.5, 0.5});
+        AS->set_mole_fractions({0.5, 0.5});
+        for (const double p : {5e5, 15e5, 25e5}) {
+            ref->update(PQ_INPUTS, p, 0);
+            const double Tb = ref->T();
+            ref->update(PQ_INPUTS, p, 1);
+            const double Td = ref->T();
+            for (const double T : {Tb - 20, Tb - 2, Tb - 0.2, Tb + 0.3 * (Td - Tb), Tb + 0.7 * (Td - Tb), Td + 0.2, Td + 2, Td + 20}) {
+                CAPTURE(fluids, p, T);
+                set_config_bool(PT_FLASH_TRUST_STABLE_VERDICT, false);
+                ref->update(PT_INPUTS, p, T);
+                set_config_bool(PT_FLASH_TRUST_STABLE_VERDICT, true);
+                AS->update(PT_INPUTS, p, T);
+                CHECK(AS->phase() == ref->phase());
+                CHECK(AS->rhomolar() == Catch::Approx(ref->rhomolar()).epsilon(1e-9));
+                CHECK(AS->hmolar() == Catch::Approx(ref->hmolar()).epsilon(1e-6).margin(1e-6));
+            }
+        }
+    }
+}
+
 TEST_CASE("PQ flash: 6-component no-throw sweep", "[michelsen][flash][PQ_flash]") {
     // Regression: saturation_Wilson Secant can diverge for Q between 0.88
     // and 0.95 in some multi-component mixtures.  Fixed by always trying

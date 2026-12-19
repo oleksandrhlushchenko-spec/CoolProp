@@ -116,7 +116,11 @@
       "If true (default), incompressible fluids evaluate density and specific heat (and so enthalpy and entropy) from their Chebyshev fits "         \
       "where the fluid data ships them.  If false, the classic polynomial fits are used instead, where the fluid data ships those.  Each "           \
       "incompressible AbstractState reads this setting once, when it is created, so change it before creating the states it should apply to; "       \
-      "PropsSI creates a new state on every call and so follows the setting immediately.")
+      "PropsSI creates a new state on every call and so follows the setting immediately.")                                                           \
+    X(PT_FLASH_TRUST_STABLE_VERDICT, "PT_FLASH_TRUST_STABLE_VERDICT", false,                                                                         \
+      "If true, the blind PT flash of a mixture takes a conclusive 'stable' verdict of the stability analysis as it is and does not cross-check it " \
+      "with a Wilson-seeded two-phase split. Faster for single-phase states beside a phase boundary; a two-phase state that the stability "          \
+      "analysis misses is then returned as single phase. A non-conclusive verdict is still cross-checked. Default: false")
 
 // Use preprocessor to create the Enum
 enum configuration_keys

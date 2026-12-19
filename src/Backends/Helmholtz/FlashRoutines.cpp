@@ -264,7 +264,14 @@ void FlashRoutines::PT_flash_mixtures(HelmholtzEOSMixtureBackend& HEOS) {
         // EOS-based refinement and the verify below decide.  A genuinely single-phase point
         // fails the Wilson test or the verify and falls back to single phase.  (Lever from
         // jakobreichert's PR #2720.)
-        if (!do_twophase) {
+        //
+        // PT_FLASH_TRUST_STABLE_VERDICT (off by default) skips this cross-check for a CONCLUSIVE
+        // "stable" verdict.  For a single-phase state within the error band of the Wilson
+        // estimate around a phase boundary the speculative split below is attempted, fails its
+        // verify, and costs several times the stability analysis itself.  A caller that flashes
+        // many such states and accepts the false-"stable" risk described above can opt out; a
+        // non-conclusive verdict is still cross-checked.
+        if (!do_twophase && !(get_config_bool(PT_FLASH_TRUST_STABLE_VERDICT) && !stability_tester.is_uncertain())) {
             const bool uncertain = stability_tester.is_uncertain();
             try {
                 if (CoolProp::SaturationSolvers::guess_split_from_wilson(HEOS, o.x, o.y, o.rhomolar_liq, o.rhomolar_vap, o.z, HEOS.T(), HEOS.p(), 10,
