@@ -1991,6 +1991,63 @@ TEST_CASE("PQ flash with built PE: N2/CH4", "[michelsen][flash][PQ_flash][PhaseE
     CHECK(mass < 1e-10);
 }
 
+TEST_CASE("Refined phase envelope has no repeated points; dew flashes on it match the blind solver", "[michelsen][flash][PQ_flash][PhaseEnvelope]") {
+    // refine() swept the vapor density of an interval "while it is below the interval's end".
+    // Where the last product start*factor^N landed one ulp short of the end, a copy of the end
+    // point went into the envelope (15-19 copies in a 200-point envelope).  The 4-point
+    // interpolation that seeds the envelope-guided PQ / QT flashes divides by the distance
+    // between its points, so within a few intervals of every copy the seed was noise and the
+    // flash converged to another root (dew pressures of hundreds of bar at a few bar) or to a
+    // temperature tens of K off.
+    for (const std::string fluids : {"Propane&R152A", "Propane&n-Butane", "Methane&Ethane"}) {
+        CAPTURE(fluids);
+        auto AS = std::shared_ptr<AbstractState>(AbstractState::factory("HEOS", fluids));
+        auto blind = std::shared_ptr<AbstractState>(AbstractState::factory("HEOS", fluids));
+        AS->set_mole_fractions({0.5, 0.5});
+        blind->set_mole_fractions({0.5, 0.5});
+        AS->build_phase_envelope("");
+        const PhaseEnvelopeData& env = AS->get_phase_envelope_data();
+        REQUIRE(env.built);
+        REQUIRE(env.T.size() > 4);
+
+        // Neighbouring points of the envelope are distinct states
+        std::size_t repeated = 0;
+        for (std::size_t i = 0; i + 1 < env.T.size(); ++i) {
+            if (std::abs(env.rhomolar_vap[i + 1] / env.rhomolar_vap[i] - 1) < 1e-9) {
+                ++repeated;
+            }
+        }
+        CHECK(repeated == 0);
+
+        // Dew points on the state that owns the envelope against a state without one, on a
+        // sweep that crosses several refined intervals (1 to 4 bar, 0.5 % steps)
+        std::size_t wrong_PQ = 0, wrong_QT = 0;
+        for (int k = 0; k < 280; ++k) {
+            const double p = 1e5 * std::exp(0.005 * k);
+            blind->update(PQ_INPUTS, p, 1);
+            const double T = blind->T();
+            try {
+                AS->update(PQ_INPUTS, p, 1);
+                if (!(std::abs(AS->T() - T) < 1e-3)) {
+                    ++wrong_PQ;
+                }
+            } catch (const std::exception&) {
+                ++wrong_PQ;
+            }
+            try {
+                AS->update(QT_INPUTS, 1, T);
+                if (!(std::abs(AS->p() / p - 1) < 1e-5)) {
+                    ++wrong_QT;
+                }
+            } catch (const std::exception&) {
+                ++wrong_QT;
+            }
+        }
+        CHECK(wrong_PQ == 0);
+        CHECK(wrong_QT == 0);
+    }
+}
+
 TEST_CASE("PQ flash: 6-component no-throw sweep", "[michelsen][flash][PQ_flash]") {
     // Regression: saturation_Wilson Secant can diverge for Q between 0.88
     // and 0.95 in some multi-component mixtures.  Fixed by always trying
